@@ -1,0 +1,26 @@
+{
+  "name": "CrypticGrid — CTC-Style Sudoku",
+  "short_name": "CrypticGrid",
+  "description": "Infinite Classic & Variant Sudoku from Beginner to Crazy Advanced with Cracking the Cryptic style human-logic solver and progressive Hint Coach.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f7f4ec",
+  "theme_color": "#f7f4ec",
+  "categories": ["games", "puzzle"],
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
