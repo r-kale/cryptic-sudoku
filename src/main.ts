@@ -47,6 +47,7 @@ import {
   bufferKey,
   buildSolverPlayback,
   cloneSnapshot,
+  convertCornerMarksToCenter,
   createEmptySnapshot,
   formatTime,
   loadPuzzleBuffer,
@@ -587,6 +588,7 @@ class CrypticGridApp {
       else if (lower === 'v') this.setMode('color');
       else if (lower === 'g') this.requestPureCoach();
       else if (lower === 'h') this.requestSolveHint();
+      else if (lower === 'm') this.convertSelectedCorners('merge');
       else if (e.key === ' ') {
         e.preventDefault();
         const order: InputMode[] = ['normal', 'corner', 'center', 'color'];
@@ -1432,7 +1434,10 @@ class CrypticGridApp {
       return;
     }
 
-    // 4. Killer Cage Combinations Helper Strip
+    // 4. Killer Cage Combinations Helper Strip + Contextual Corner -> Center Pill
+    let htmlParts: string[] = [];
+    let hasKillerCombos = false;
+
     if (this.puzzle.variant === 'killer' && this.puzzle.constraints.cages && this.lastSelected >= 0) {
       const cageIdx = this.puzzle.constraints.cages.findIndex((cg) =>
         cg.cells.includes(this.lastSelected)
@@ -1444,6 +1449,7 @@ class CrypticGridApp {
         const analysis = analyzeKillerCage(cage, st.values, st.cands);
 
         if (analysis.emptyCells.length > 0) {
+          hasKillerCombos = true;
           const combosHtml =
             analysis.validCombos.length === 0
               ? `<span style="color:var(--conflict-ink); font-weight:600;">No valid sum combinations!</span>`
@@ -1456,26 +1462,81 @@ class CrypticGridApp {
                   })
                   .join('');
 
-          this.contextHost.innerHTML = `
+          htmlParts.push(`
             <div class="killer-bar">
               <span class="killer-bar-label">Cage ${cage.sum} (${analysis.remainingSum} in ${analysis.emptyCells.length}):</span>
               ${combosHtml}
             </div>
-          `;
-          this.contextHost.querySelectorAll<HTMLElement>('[data-combo-key]').forEach((btn) => {
-            btn.addEventListener('click', () => {
-              const k = btn.dataset.comboKey!;
-              this.crossedCombos[k] = !this.crossedCombos[k];
-              this.persist();
-              this.renderContextSlot();
-            });
-          });
-          return;
+          `);
         }
       }
     }
 
-    this.contextHost.innerHTML = '';
+    // 5. Contextual 1-Tap Corner -> Center Pill (shows only when selected empty cells have corner marks)
+    const cornerTargets = [...this.selected].filter(
+      (i) => this.board.values[i] === 0 && this.board.corners[i] !== 0
+    );
+    if (cornerTargets.length > 0) {
+      const hasExistingCenters = cornerTargets.some((i) => this.board.centers[i] !== 0);
+      const countLabel =
+        cornerTargets.length === 1 ? '1 cell' : `${cornerTargets.length} cells`;
+      htmlParts.push(`
+        <div class="marks-convert-bar" id="marks-convert-bar">
+          <span><strong>Corner marks</strong> (${countLabel})</span>
+          <div class="marks-convert-actions">
+            <button class="mini-btn primary" id="btn-corner-to-center-merge">${hasExistingCenters ? 'Merge → Center' : 'Corner → Center'}</button>
+            ${
+              hasExistingCenters
+                ? `<button class="mini-btn" id="btn-corner-to-center-replace">Replace</button>`
+                : ''
+            }
+          </div>
+        </div>
+      `);
+    }
+
+    this.contextHost.innerHTML = htmlParts.join('');
+
+    if (hasKillerCombos) {
+      this.contextHost.querySelectorAll<HTMLElement>('[data-combo-key]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const k = btn.dataset.comboKey!;
+          this.crossedCombos[k] = !this.crossedCombos[k];
+          this.persist();
+          this.renderContextSlot();
+        });
+      });
+    }
+
+    if (cornerTargets.length > 0) {
+      this.contextHost
+        .querySelector('#btn-corner-to-center-merge')
+        ?.addEventListener('click', () => this.convertSelectedCorners('merge'));
+      this.contextHost
+        .querySelector('#btn-corner-to-center-replace')
+        ?.addEventListener('click', () => this.convertSelectedCorners('replace'));
+    }
+  }
+
+  private convertSelectedCorners(mode: 'merge' | 'replace'): void {
+    if (this.selected.size === 0 || this.playback?.active) return;
+    const hasTargets = [...this.selected].some(
+      (i) => this.board.values[i] === 0 && this.board.corners[i] !== 0
+    );
+    if (!hasTargets) return;
+
+    this.pushUndo();
+    const count = convertCornerMarksToCenter(this.board, this.selected, mode);
+    if (count === 0) {
+      this.undoStack.pop();
+      return;
+    }
+
+    this.score.usedMarks = true;
+    this.persist();
+    this.renderAll();
+    const verb = mode === 'replace' ? 'Replaced center with corners' : 'Moved corners → center';
+    this.showToast(`${verb} (${count} cell${count > 1 ? 's' : ''})`);
   }
 
   private renderControls(): void {

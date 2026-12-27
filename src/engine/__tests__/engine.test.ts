@@ -138,3 +138,38 @@ describe('Spoiler-Free CTC Coach & Creative Scoring', () => {
     expect(getLogicRank(12000).title).toBe('Fish Hunter');
   });
 });
+
+import { convertCornerMarksToCenter, createEmptySnapshot } from '../../app/state';
+import { digitsToMask } from '../geometry';
+
+describe('Corner-to-Center Mark Conversion', () => {
+  it('merges corner marks into existing center marks and clears corners without touching filled cells', () => {
+    const givens = new Array(81).fill(0);
+    givens[0] = 5; // filled cell
+    const board = createEmptySnapshot(givens);
+    board.corners[0] = digitsToMask([1, 2]); // should be ignored since filled
+    board.corners[1] = digitsToMask([2, 7]);
+    board.centers[1] = 0;
+    board.corners[2] = digitsToMask([3, 8]);
+    board.centers[2] = digitsToMask([1, 3]);
+
+    const converted = convertCornerMarksToCenter(board, [0, 1, 2, 3], 'merge');
+    expect(converted).toBe(2);
+    expect(board.corners[0]).toBe(digitsToMask([1, 2])); // untouched
+    expect(board.corners[1]).toBe(0);
+    expect(board.centers[1]).toBe(digitsToMask([2, 7]));
+    expect(board.corners[2]).toBe(0);
+    expect(board.centers[2]).toBe(digitsToMask([1, 3, 8])); // merged cleanly!
+  });
+
+  it('replaces existing center marks when replace mode is chosen', () => {
+    const board = createEmptySnapshot(new Array(81).fill(0));
+    board.corners[4] = digitsToMask([2, 7]);
+    board.centers[4] = digitsToMask([1, 2, 5, 7, 9]);
+
+    const converted = convertCornerMarksToCenter(board, [4], 'replace');
+    expect(converted).toBe(1);
+    expect(board.corners[4]).toBe(0);
+    expect(board.centers[4]).toBe(digitsToMask([2, 7]));
+  });
+});

@@ -352,3 +352,31 @@ export function formatTime(totalSeconds: number): string {
   const s = totalSeconds % 60;
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
+
+/**
+ * Converts corner (Snyder) marks to center marks for the specified empty cells.
+ * - 'merge': preserves any existing center marks (centers |= corners) and clears corners.
+ * - 'replace': replaces existing center marks with the corner marks and clears corners.
+ * Returns the number of cells converted.
+ */
+export function convertCornerMarksToCenter(
+  board: BoardSnapshot,
+  cells: Iterable<number>,
+  mode: 'merge' | 'replace' = 'merge'
+): number {
+  let converted = 0;
+  for (const i of cells) {
+    if (i < 0 || i >= 81) continue;
+    if (board.values[i] !== 0) continue;
+    const cm = board.corners[i];
+    if (cm === 0) continue;
+    if (mode === 'replace') {
+      board.centers[i] = cm;
+    } else {
+      board.centers[i] |= cm;
+    }
+    board.corners[i] = 0;
+    converted++;
+  }
+  return converted;
+}
