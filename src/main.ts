@@ -102,6 +102,7 @@ class CrypticGridApp {
   private mode: InputMode = 'normal';
   private multiLock = false;
   private activeDigit = 0;
+  private scanDigit = 0;
 
   private elapsedSec = 0;
   private paused = false;
@@ -393,6 +394,7 @@ class CrypticGridApp {
     this.pureCoach = { active: false, depth: 1, advice: null };
     this.solveHint = { active: false, level: 1, step: null };
     this.activeDigit = 0;
+    this.scanDigit = 0;
     this.selected = new Set([puzzle.givens.findIndex((v) => v === 0) ?? 40]);
     if (this.selected.has(-1)) this.selected = new Set([40]);
     this.lastSelected = [...this.selected][0];
@@ -510,14 +512,28 @@ class CrypticGridApp {
 
     this.isDragging = true;
     const additive = this.multiLock || e.shiftKey || e.metaKey || e.ctrlKey;
+    const cellVal = this.board.values[idx];
 
     if (additive) {
-      if (this.selected.has(idx) && this.selected.size > 1) {
+      if (cellVal > 0 && this.mode !== 'color') {
+        // Tapping a filled digit while multi-selecting pins/switches the grey-out scan digit
+        const nextScan = this.scanDigit === cellVal ? 0 : cellVal;
+        this.scanDigit = nextScan;
+        this.selected.clear();
+        this.isDragging = false;
+        this.renderBoardAndControls();
+        return;
+      }
+      if (cellVal > 0 && this.mode === 'color') {
+        this.scanDigit = cellVal;
+      }
+      if (this.selected.has(idx) && (this.selected.size > 1 || this.scanDigit > 0)) {
         this.selected.delete(idx);
       } else {
         this.selected.add(idx);
       }
     } else {
+      this.scanDigit = 0;
       this.selected = new Set([idx]);
       if (!this.settings.digitFirstMode) this.activeDigit = 0;
     }
@@ -529,6 +545,9 @@ class CrypticGridApp {
     if (!this.isDragging || this.paused || this.playback?.active) return;
     const idx = this.cellFromPoint(e.clientX, e.clientY);
     if (idx < 0 || this.selected.has(idx)) return;
+    if (this.multiLock && this.scanDigit > 0 && this.mode !== 'color' && this.board.values[idx] > 0) {
+      return;
+    }
     this.selected.add(idx);
     this.lastSelected = idx;
     this.renderBoardAndControls();
@@ -1195,12 +1214,14 @@ class CrypticGridApp {
           }
         : undefined;
 
+    const effectiveDigit = this.activeDigit > 0 ? this.activeDigit : this.scanDigit;
+
     updateGridCells(this.cellEls, {
       puzzle: this.puzzle,
       board: this.board,
       selected: this.selected,
       lastSelected: this.lastSelected,
-      activeDigit: this.activeDigit,
+      activeDigit: effectiveDigit,
       settings: this.settings,
       hintStep: this.solveHint.active ? this.solveHint.step : null,
       hintLevel: this.solveHint.level,
@@ -1583,7 +1604,7 @@ class CrypticGridApp {
               .map((d) => {
                 const rem = Math.max(0, 9 - placedCounts[d]);
                 const isDone = rem === 0 && this.mode === 'normal';
-                const isActive = this.activeDigit === d;
+                const isActive = (this.activeDigit > 0 ? this.activeDigit : this.scanDigit) === d;
                 return `
                   <button class="key-btn${isDone ? ' digit-done' : ''}${isActive ? ' digit-active' : ''}" data-digit="${d}" id="key-${d}">
                     <span class="key-num">${d}</span>
@@ -1610,8 +1631,31 @@ class CrypticGridApp {
       btn.addEventListener('click', () => this.setMode(btn.dataset.mode as InputMode));
     });
     this.controlsHost.querySelector('#btn-multi-lock')?.addEventListener('click', () => {
-      this.multiLock = !this.multiLock;
-      this.renderControls();
+      const turningOn = !this.multiLock;
+      this.multiLock = turningOn;
+      if (turningOn) {
+        const curDigit =
+          this.activeDigit > 0
+            ? this.activeDigit
+            : this.lastSelected >= 0
+              ? this.board.values[this.lastSelected]
+              : 0;
+        if (curDigit > 0) {
+          this.scanDigit = curDigit;
+          // Clear the filled reference cell from selection in Digit/Corner/Center mode so empty cells can be cleanly multi-selected
+          if (
+            this.mode !== 'color' &&
+            this.selected.size === 1 &&
+            this.lastSelected >= 0 &&
+            this.board.values[this.lastSelected] === curDigit
+          ) {
+            this.selected.clear();
+          }
+        }
+      } else {
+        this.scanDigit = 0;
+      }
+      this.renderBoardAndControls();
     });
     this.controlsHost.querySelector('#btn-erase')?.addEventListener('click', () =>
       this.eraseSelected()
