@@ -71,3 +71,70 @@ describe('Sudoku Backtrack & Human-Logic Solver', () => {
     }
   });
 });
+
+import { getPureCoachAdvice } from '../coachGuide';
+import {
+  createInitialScoreState,
+  finalizeCompletionScore,
+  getLogicRank,
+  scoreCorrectPlacement,
+  scoreHintPenalty,
+  scoreMistakePenalty,
+} from '../../app/scoring';
+
+describe('Spoiler-Free CTC Coach & Creative Scoring', () => {
+  it('CTC Coach gives directional & technique guidance without leaking cell coordinates', () => {
+    const p = generatePuzzle('classic', 'medium', 7777);
+    const advice = getPureCoachAdvice(
+      p,
+      p.givens,
+      new Array(81).fill(0),
+      new Array(81).fill(0),
+      Array.from({ length: 81 }, () => []),
+      new Array(81).fill(0)
+    );
+    expect(advice.kind).toBe('advice');
+    expect(advice.direction.length).toBeGreaterThan(15);
+    expect(advice.strategy.length).toBeGreaterThan(15);
+    // Must NEVER leak exact answer cell coordinates like r3c5
+    expect(advice.direction).not.toMatch(/\br[1-9]c[1-9]\b/i);
+    expect(advice.strategy).not.toMatch(/\br[1-9]c[1-9]\b/i);
+  });
+
+  it('scores placements, house clears, mistake penalties, faster-than-avg bonuses, and ranks', () => {
+    const p = generatePuzzle('classic', 'hard', 8888);
+    const score = createInitialScoreState();
+    const values = [...p.givens];
+    const emptyIdx = values.findIndex((v) => v === 0);
+
+    // Correct placement awards positive points and builds streak
+    values[emptyIdx] = p.solution[emptyIdx];
+    const gainEv = scoreCorrectPlacement(score, p, values, emptyIdx, values[emptyIdx]);
+    expect(gainEv).not.toBeNull();
+    expect(score.points).toBeGreaterThan(0);
+    expect(score.streak).toBe(1);
+
+    // Re-entering same cell doesn't farm base points
+    const ptsBefore = score.points;
+    scoreCorrectPlacement(score, p, values, emptyIdx, values[emptyIdx]);
+    expect(score.points).toBe(ptsBefore);
+
+    // Mistake applies escalating penalty and resets streak
+    const pen1 = scoreMistakePenalty(score, p);
+    expect(pen1.delta).toBeLessThan(0);
+    expect(score.mistakes).toBe(1);
+    expect(score.streak).toBe(0);
+
+    // Hint penalty deducts transparent cost
+    const hintPen = scoreHintPenalty(score, 2);
+    expect(hintPen.delta).toBe(-35);
+
+    // Completion bonuses reward beating par and personal average time
+    const breakdown = finalizeCompletionScore(score, p, 300, 480, 360);
+    const labels = breakdown.map((b) => b.label);
+    expect(labels).toContain('Beat Par Time');
+    expect(labels).toContain('Faster Than Your Avg');
+    expect(labels).toContain('New Personal Best!');
+    expect(getLogicRank(12000).title).toBe('Fish Hunter');
+  });
+});

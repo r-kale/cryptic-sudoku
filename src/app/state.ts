@@ -1,3 +1,4 @@
+import type { PureCoachAdvice } from '../engine/coachGuide';
 import { createSolverContext, createSolverState, applyStep } from '../engine/humanSolver';
 import type {
   DifficultyTier,
@@ -9,6 +10,8 @@ import type {
   VariantType,
 } from '../engine/types';
 import type { WorkerRequest, WorkerResponse } from '../engine/worker';
+import { createInitialScoreState } from './scoring';
+import type { PuzzleScoreState } from './scoring';
 
 export type InputMode = 'normal' | 'corner' | 'center' | 'color';
 export type ThemeMode = 'paper' | 'sepia' | 'dark';
@@ -33,6 +36,7 @@ export interface Checkpoint {
 export interface AppSettings {
   theme: ThemeMode;
   autoCleanMarks: boolean;
+  preventWrongDigit: boolean;
   errorCheckMode: ErrorCheckMode;
   highlightSameDigit: boolean;
   showRemainingCounts: boolean;
@@ -42,15 +46,20 @@ export interface AppSettings {
 export interface CategoryStat {
   solved: number;
   bestSec: number | null;
+  totalSec: number;
+  bestScore: number;
 }
 
 export interface AppStats {
   totalSolved: number;
   streak: number;
+  careerPoints: number;
+  highScore: number;
   byKey: Record<string, CategoryStat>;
 }
 
-export interface CoachState {
+/** State for the Solve Bulb (3-stage solver hint that can reveal & apply steps) */
+export interface SolveHintState {
   active: boolean;
   level: 1 | 2 | 3;
   step: SolverStep | null;
@@ -58,11 +67,18 @@ export interface CoachState {
   message?: string;
 }
 
+/** State for the Guide-Only CTC Coach (never reveals the answer cell or solution digit) */
+export interface PureCoachState {
+  active: boolean;
+  depth: 1 | 2;
+  advice: PureCoachAdvice | null;
+}
+
 export interface SolverPlaybackState {
   active: boolean;
   steps: SolverStep[];
-  index: number; // 0 = initial board before step 0, k = after applying k steps (highlighting step k-1 or upcoming step k)
-  previewStepIndex: number; // which step is currently highlighted on the board
+  index: number;
+  previewStepIndex: number;
   snapshots: { values: number[]; cands: number[] }[];
   playing: boolean;
   rating?: PuzzleRating;
@@ -75,6 +91,7 @@ export interface PersistedSession {
   elapsedSec: number;
   completed: boolean;
   crossedCombos: Record<string, boolean>;
+  score: PuzzleScoreState;
 }
 
 const STORAGE_SETTINGS = 'crypticgrid_settings_v1';
@@ -85,6 +102,7 @@ const STORAGE_BUFFER = 'crypticgrid_buffer_v1';
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'paper',
   autoCleanMarks: true,
+  preventWrongDigit: true,
   errorCheckMode: 'conflicts',
   highlightSameDigit: true,
   showRemainingCounts: true,
@@ -132,10 +150,28 @@ export function saveSettings(settings: AppSettings): void {
 export function loadStats(): AppStats {
   try {
     const raw = localStorage.getItem(STORAGE_STATS);
-    if (!raw) return { totalSolved: 0, streak: 0, byKey: {} };
-    return JSON.parse(raw);
+    if (!raw) {
+      return { totalSolved: 0, streak: 0, careerPoints: 0, highScore: 0, byKey: {} };
+    }
+    const parsed = JSON.parse(raw) as Partial<AppStats>;
+    const byKey: Record<string, CategoryStat> = {};
+    for (const [k, v] of Object.entries(parsed.byKey ?? {})) {
+      byKey[k] = {
+        solved: v.solved ?? 0,
+        bestSec: v.bestSec ?? null,
+        totalSec: v.totalSec ?? (v.bestSec != null && v.solved ? v.bestSec * v.solved : 0),
+        bestScore: v.bestScore ?? 0,
+      };
+    }
+    return {
+      totalSolved: parsed.totalSolved ?? 0,
+      streak: parsed.streak ?? 0,
+      careerPoints: parsed.careerPoints ?? 0,
+      highScore: parsed.highScore ?? 0,
+      byKey,
+    };
   } catch {
-    return { totalSolved: 0, streak: 0, byKey: {} };
+    return { totalSolved: 0, streak: 0, careerPoints: 0, highScore: 0, byKey: {} };
   }
 }
 
@@ -153,6 +189,7 @@ export function loadSession(): PersistedSession | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as PersistedSession;
     if (!parsed?.puzzle?.givens || parsed.puzzle.givens.length !== 81) return null;
+    if (!parsed.score) parsed.score = createInitialScoreState();
     return parsed;
   } catch {
     return null;
@@ -185,7 +222,6 @@ export function savePuzzleBuffer(buf: Record<string, PuzzleDefinition[]>): void 
   try {
     localStorage.setItem(STORAGE_BUFFER, JSON.stringify(buf));
   } catch {
-    // Trim oldest entries if storage gets tight
     try {
       const trimmed: Record<string, PuzzleDefinition[]> = {};
       for (const [k, list] of Object.entries(buf)) {
@@ -226,10 +262,6 @@ export function buildSolverPlayback(
   };
 }
 
-/**
- * Promise-based client around our Puzzle Web Worker.
- * Automatically falls back cleanly if Worker creation fails.
- */
 export class PuzzleWorkerClient {
   private worker: Worker | null = null;
   private pending = new Map<

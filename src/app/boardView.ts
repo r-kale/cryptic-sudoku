@@ -36,6 +36,7 @@ export interface BoardRenderParams {
   hintStep: SolverStep | null;
   hintLevel: 1 | 2 | 3;
   conflictOverrideCell?: number;
+  rejectedCell?: number;
   solverOverlay?: {
     values: number[];
     cands: number[];
@@ -459,6 +460,7 @@ export function updateGridCells(
     hintStep,
     hintLevel,
     conflictOverrideCell,
+    rejectedCell,
     solverOverlay,
   } = params;
 
@@ -469,14 +471,7 @@ export function updateGridCells(
     : computeErrorCells(puzzle, displayValues, settings.errorCheckMode);
   if (conflictOverrideCell !== undefined) errors.add(conflictOverrideCell);
 
-  // Determine peers of primary selected cell (only when 1 cell is selected)
-  const peerSet = new Set<number>();
-  if (!isPlayback && selected.size === 1 && lastSelected >= 0) {
-    const { peers } = buildPeerSets(puzzle.variant, puzzle.constraints);
-    for (const p of peers[lastSelected]) peerSet.add(p);
-  }
-
-  // Determine highlighted digit (either activeDigit in digit-first, or digit in sole selected cell)
+  // Determine highlighted digit (either activeDigit, or digit inside the sole selected cell)
   let highlightDigit = 0;
   if (settings.highlightSameDigit && !isPlayback) {
     if (activeDigit > 0) {
@@ -486,7 +481,24 @@ export function updateGridCells(
     }
   }
 
-  // Active step overlays (for Hint Coach Level >= 2 or Solver Playback)
+  // Determine shaded peer cells:
+  // - When a filled digit is selected/active, shade rows, cols, boxes & variant peers of EVERY filled instance of that digit!
+  // - When an empty cell is selected, shade its own row, col, box & variant peers.
+  const peerSet = new Set<number>();
+  if (!isPlayback) {
+    const { peers } = buildPeerSets(puzzle.variant, puzzle.constraints);
+    if (highlightDigit > 0) {
+      for (let i = 0; i < 81; i++) {
+        if (displayValues[i] === highlightDigit) {
+          for (const p of peers[i]) peerSet.add(p);
+        }
+      }
+    } else if (selected.size === 1 && lastSelected >= 0) {
+      for (const p of peers[lastSelected]) peerSet.add(p);
+    }
+  }
+
+  // Active step overlays (for Solve Bulb Level >= 2 or Solver Playback)
   const activeStep = isPlayback ? solverOverlay!.step : hintLevel >= 2 ? hintStep : null;
   const showElims = isPlayback || (hintStep !== null && hintLevel >= 3);
   const focusSet = new Set<number>(activeStep?.focusCells ?? []);
@@ -512,6 +524,7 @@ export function updateGridCells(
     const isPeer = peerSet.has(i);
     const isSame = highlightDigit > 0 && val === highlightDigit;
     const isConflict = errors.has(i);
+    const isRejected = !isPlayback && rejectedCell === i;
 
     el.className = 'cell';
     if (isGiven) el.classList.add('is-given');
@@ -524,6 +537,7 @@ export function updateGridCells(
     else if (secondarySet.has(i)) el.classList.add('is-hint-secondary');
     if (isSel) el.classList.add('is-selected');
     if (isConflict) el.classList.add('is-conflict');
+    if (isRejected) el.classList.add('is-rejected');
 
     // Update multi-color background layer
     const colorLayer = el.children[0] as HTMLElement;

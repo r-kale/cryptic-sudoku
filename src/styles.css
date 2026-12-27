@@ -27,10 +27,10 @@
   --accent-soft: rgba(30, 78, 168, 0.12);
   --accent-strong: #173d85;
 
-  --sel-bg: rgba(37, 99, 235, 0.19);
+  --sel-bg: rgba(37, 99, 235, 0.21);
   --sel-ring: #2563eb;
-  --peer-bg: rgba(120, 113, 100, 0.08);
-  --same-digit-bg: rgba(30, 78, 168, 0.14);
+  --peer-bg: rgba(96, 90, 80, 0.14);
+  --same-digit-bg: rgba(30, 78, 168, 0.2);
   --conflict-bg: rgba(217, 45, 32, 0.16);
   --conflict-ink: #c4251c;
 
@@ -87,10 +87,10 @@
   --accent-soft: rgba(27, 80, 122, 0.13);
   --accent-strong: #133c5d;
 
-  --sel-bg: rgba(27, 80, 122, 0.21);
+  --sel-bg: rgba(27, 80, 122, 0.22);
   --sel-ring: #1b507a;
-  --peer-bg: rgba(98, 83, 66, 0.09);
-  --same-digit-bg: rgba(27, 80, 122, 0.15);
+  --peer-bg: rgba(98, 83, 66, 0.15);
+  --same-digit-bg: rgba(27, 80, 122, 0.21);
   --conflict-bg: rgba(196, 48, 36, 0.18);
   --conflict-ink: #b3241a;
 
@@ -146,10 +146,10 @@
   --accent-soft: rgba(91, 164, 245, 0.16);
   --accent-strong: #80baff;
 
-  --sel-bg: rgba(91, 164, 245, 0.24);
+  --sel-bg: rgba(91, 164, 245, 0.25);
   --sel-ring: #68b0ff;
-  --peer-bg: rgba(255, 255, 255, 0.045);
-  --same-digit-bg: rgba(91, 164, 245, 0.16);
+  --peer-bg: rgba(255, 255, 255, 0.085);
+  --same-digit-bg: rgba(91, 164, 245, 0.24);
   --conflict-bg: rgba(239, 68, 68, 0.24);
   --conflict-ink: #ff7b72;
 
@@ -337,8 +337,8 @@ button {
 }
 
 .icon-btn {
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   border-radius: 8px;
   display: inline-flex;
   align-items: center;
@@ -367,9 +367,14 @@ button {
   color: var(--accent);
 }
 
+.icon-btn.coach-active {
+  background: rgba(15, 118, 110, 0.16);
+  color: var(--hint-strong-link);
+}
+
 .icon-btn svg {
-  width: 19px;
-  height: 19px;
+  width: 18px;
+  height: 18px;
   stroke: currentColor;
   fill: none;
   stroke-width: 1.85;
@@ -512,8 +517,8 @@ button {
 
 .board-shell {
   position: relative;
-  width: min(calc(100vw - 16px), calc(100dvh - 285px), 470px);
-  height: min(calc(100vw - 16px), calc(100dvh - 285px), 470px);
+  width: min(calc(100vw - 16px), calc(100dvh - 305px), 470px);
+  height: min(calc(100vw - 16px), calc(100dvh - 305px), 470px);
   min-width: 256px;
   min-height: 256px;
   background: var(--bg-surface);
@@ -843,17 +848,19 @@ button {
 
 .coach-card {
   width: 100%;
+  max-height: 148px;
+  overflow-y: auto;
   background: var(--bg-elevated);
   border: 1px solid var(--border-ui);
   border-left: 3.5px solid var(--accent);
   border-radius: 10px;
-  padding: 8px 10px;
+  padding: 7px 10px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
   box-shadow: var(--shadow-sm);
-  font-size: 12.5px;
-  line-height: 1.4;
+  font-size: 12px;
+  line-height: 1.36;
 }
 
 .coach-header {
@@ -1626,4 +1633,221 @@ button {
   overflow: hidden;
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
+}
+
+/* ==========================================================================
+   Live Score HUD, Rejected-Cell Shake, Pure Coach Card & Victory Scorecard
+   ========================================================================== */
+
+.score-hud {
+  width: min(calc(100vw - 16px), calc(100dvh - 305px), 470px);
+  min-width: 256px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 10px;
+  border-radius: 9px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-ui);
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+  position: relative;
+}
+
+@media (min-width: 860px) and (min-height: 580px) {
+  .score-hud {
+    width: min(calc(100dvh - 150px), 540px);
+  }
+}
+
+.score-hud-left,
+.score-hud-right {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.score-pts {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.flow-pill {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1.5px 6px;
+  border-radius: 99px;
+  background: rgba(15, 118, 110, 0.14);
+  color: var(--hint-strong-link);
+  white-space: nowrap;
+}
+
+.mistake-pill {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.mistake-pill.has-errors {
+  color: var(--conflict-ink);
+}
+
+.par-pill {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10.5px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.score-delta-pop {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1.5px 7px;
+  border-radius: 99px;
+  white-space: nowrap;
+  animation: scorePop 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.score-delta-pop.gain {
+  background: rgba(22, 163, 74, 0.15);
+  color: #15803d;
+}
+
+.score-delta-pop.bonus {
+  background: rgba(217, 119, 6, 0.18);
+  color: #b45309;
+}
+
+.score-delta-pop.penalty {
+  background: rgba(220, 38, 38, 0.16);
+  color: var(--conflict-ink);
+}
+
+[data-theme='dark'] .score-delta-pop.gain {
+  color: #4ade80;
+}
+
+[data-theme='dark'] .score-delta-pop.bonus {
+  color: #fbbf24;
+}
+
+@keyframes scorePop {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Wrong-Digit Blocked Shake & Flash */
+.cell.is-rejected .cell-state-layer {
+  background: rgba(220, 38, 38, 0.32);
+  box-shadow: inset 0 0 0 2.5px var(--conflict-ink);
+}
+
+.cell.is-rejected {
+  animation: cellShake 0.34s ease;
+}
+
+@keyframes cellShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-4px); }
+  45% { transform: translateX(4px); }
+  70% { transform: translateX(-3px); }
+  88% { transform: translateX(2px); }
+}
+
+/* Guide-Only CTC Coach Card (Distinct Emerald/Teal Accent — Zero Spoilers!) */
+.coach-card.pure-coach {
+  border-left-color: var(--hint-strong-link);
+}
+
+.coach-card.pure-coach .coach-tag {
+  color: var(--hint-strong-link);
+}
+
+.coach-habit-note {
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+  background: var(--bg-subtle);
+  padding: 5px 8px;
+  border-radius: 7px;
+  line-height: 1.38;
+}
+
+.coach-habit-note strong {
+  color: var(--ink-primary);
+}
+
+/* Victory Scorecard & Career Logic Rank */
+.scorecard-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-ui);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.scorecard-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+}
+
+.scorecard-row-detail {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.scorecard-pts {
+  font-family: 'JetBrains Mono', monospace;
+  font-weight: 700;
+  color: #15803d;
+  white-space: nowrap;
+}
+
+[data-theme='dark'] .scorecard-pts {
+  color: #4ade80;
+}
+
+.scorecard-total {
+  border-top: 1px solid var(--border-ui);
+  margin-top: 4px;
+  padding-top: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.rank-banner {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+}
+
+.rank-title {
+  font-family: 'Newsreader', Georgia, serif;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink-primary);
 }

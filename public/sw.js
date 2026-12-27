@@ -1,4 +1,4 @@
-const CACHE_NAME = 'crypticgrid-v1';
+const CACHE_NAME = 'crypticgrid-v2';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

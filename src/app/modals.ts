@@ -9,6 +9,8 @@ import type {
   PuzzleDefinition,
   VariantType,
 } from '../engine/types';
+import { getLogicRank } from './scoring';
+import type { PuzzleScoreState } from './scoring';
 import { bufferKey, formatTime } from './state';
 import type {
   AppSettings,
@@ -33,6 +35,7 @@ export interface ModalContext {
   puzzle: PuzzleDefinition;
   settings: AppSettings;
   stats: AppStats;
+  score: PuzzleScoreState;
   checkpoints: Checkpoint[];
   elapsedSec: number;
   buffer: Record<string, PuzzleDefinition[]>;
@@ -71,7 +74,14 @@ export interface ModalCallbacks {
   updateGuideTier: (t: DifficultyTier | 'all') => void;
   setTheme: (t: ThemeMode) => void;
   setErrorCheckMode: (m: ErrorCheckMode) => void;
-  toggleSetting: (key: 'autoCleanMarks' | 'highlightSameDigit' | 'showRemainingCounts' | 'digitFirstMode') => void;
+  toggleSetting: (
+    key:
+      | 'autoCleanMarks'
+      | 'preventWrongDigit'
+      | 'highlightSameDigit'
+      | 'showRemainingCounts'
+      | 'digitFirstMode'
+  ) => void;
   copyShareLink: () => void;
   copyPuzzle81: () => void;
 }
@@ -393,22 +403,39 @@ export function renderModal(
     title = 'Settings, Stats & Mobile Shortcut';
     const curKey = bufferKey(ctx.puzzle.variant, ctx.puzzle.difficulty);
     const curStat = ctx.stats.byKey[curKey];
+    const avgSec =
+      curStat && curStat.solved > 0 ? Math.round(curStat.totalSec / curStat.solved) : null;
+    const rank = getLogicRank(ctx.stats.careerPoints);
 
     bodyHtml = `
       <div>
-        <div class="section-label">Your Solving Stats</div>
+        <div class="section-label">Career Rank & Solving Stats</div>
+        <div class="rank-banner" style="margin-bottom:8px;">
+          <div>
+            <div style="font-size:10.5px; text-transform:uppercase; letter-spacing:0.05em; color:var(--accent); font-weight:700;">Logic Rank</div>
+            <div class="rank-title">${escapeHtml(rank.title)}</div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-family:'JetBrains Mono',monospace; font-size:16px; font-weight:700;">${ctx.stats.careerPoints.toLocaleString()} pts</div>
+            <div style="font-size:11px; color:var(--ink-secondary);">${
+              rank.nextTitle && rank.nextMinPoints != null
+                ? `${(rank.nextMinPoints - ctx.stats.careerPoints).toLocaleString()} to ${escapeHtml(rank.nextTitle)}`
+                : 'Top Rank Achieved!'
+            }</div>
+          </div>
+        </div>
         <div class="stats-grid">
           <div class="stat-box">
             <div class="stat-val">${ctx.stats.totalSolved}</div>
             <div class="stat-lbl">Solved</div>
           </div>
           <div class="stat-box">
-            <div class="stat-val">${ctx.stats.streak}</div>
-            <div class="stat-lbl">Streak</div>
+            <div class="stat-val">${avgSec != null ? formatTime(avgSec) : '—'}</div>
+            <div class="stat-lbl">Avg Time</div>
           </div>
           <div class="stat-box">
-            <div class="stat-val">${curStat?.bestSec != null ? formatTime(curStat.bestSec) : '—'}</div>
-            <div class="stat-lbl">Best (${escapeHtml(VARIANT_META[ctx.puzzle.variant].shortName)})</div>
+            <div class="stat-val">${ctx.stats.highScore > 0 ? ctx.stats.highScore.toLocaleString() : '—'}</div>
+            <div class="stat-lbl">High Score</div>
           </div>
         </div>
       </div>
@@ -428,6 +455,14 @@ export function renderModal(
               )
               .join('')}
           </div>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">Prevent Wrong Digits</div>
+            <div class="setting-desc">Block incorrect entries immediately & apply a point penalty</div>
+          </div>
+          <button class="toggle-switch${ctx.settings.preventWrongDigit ? ' on' : ''}" data-toggle-setting="preventWrongDigit" id="toggle-prevent-wrong" aria-label="Toggle prevent wrong digits"></button>
         </div>
 
         <div class="setting-row">
@@ -456,7 +491,7 @@ export function renderModal(
         <div class="setting-row">
           <div>
             <div class="setting-title">Highlight Matching Digits</div>
-            <div class="setting-desc">Spotlight same digits & candidates across the grid</div>
+            <div class="setting-desc">Shade peers of every placed instance of a selected digit</div>
           </div>
           <button class="toggle-switch${ctx.settings.highlightSameDigit ? ' on' : ''}" data-toggle-setting="highlightSameDigit" aria-label="Toggle highlight matching digits"></button>
         </div>
@@ -490,6 +525,8 @@ export function renderModal(
   } else if (ctx.modal === 'victory') {
     const vMeta = VARIANT_META[ctx.puzzle.variant];
     const dMeta = DIFFICULTY_META[ctx.puzzle.difficulty];
+    const rank = getLogicRank(ctx.stats.careerPoints);
+    const breakdown = ctx.score.finalBreakdown ?? [];
     title = 'Puzzle Solved!';
     bodyHtml = `
       <div class="victory-banner">
@@ -498,14 +535,42 @@ export function renderModal(
           Completed <strong>${escapeHtml(vMeta.name)}</strong> (${escapeHtml(dMeta.label)}) in <strong>${formatTime(ctx.elapsedSec)}</strong>.
         </p>
       </div>
+      <div class="scorecard-list">
+        ${breakdown
+          .map(
+            (item) => `
+          <div class="scorecard-row">
+            <div>
+              <strong>${escapeHtml(item.label)}</strong>
+              <div class="scorecard-row-detail">${escapeHtml(item.detail)}</div>
+            </div>
+            <span class="scorecard-pts">+${item.points.toLocaleString()}</span>
+          </div>
+        `
+          )
+          .join('')}
+        <div class="scorecard-total">
+          <span>Final Puzzle Score</span>
+          <span style="font-family:'JetBrains Mono',monospace; color:var(--accent);">${ctx.score.points.toLocaleString()} pts</span>
+        </div>
+      </div>
+      <div class="rank-banner">
+        <div>
+          <div style="font-size:10.5px; text-transform:uppercase; letter-spacing:0.05em; color:var(--accent); font-weight:700;">Career Rank</div>
+          <div class="rank-title">${escapeHtml(rank.title)}</div>
+        </div>
+        <div style="text-align:right; font-family:'JetBrains Mono',monospace; font-weight:700;">
+          ${ctx.stats.careerPoints.toLocaleString()} pts
+        </div>
+      </div>
       <div class="stats-grid">
         <div class="stat-box">
           <div class="stat-val">${formatTime(ctx.elapsedSec)}</div>
           <div class="stat-lbl">Time</div>
         </div>
         <div class="stat-box">
-          <div class="stat-val">${ctx.stats.totalSolved}</div>
-          <div class="stat-lbl">Total Solved</div>
+          <div class="stat-val">${ctx.score.mistakes}</div>
+          <div class="stat-lbl">Mistakes</div>
         </div>
         <div class="stat-box">
           <div class="stat-val">${ctx.stats.streak}</div>
@@ -637,6 +702,7 @@ export function renderModal(
         cb.toggleSetting(
           btn.dataset.toggleSetting as
             | 'autoCleanMarks'
+            | 'preventWrongDigit'
             | 'highlightSameDigit'
             | 'showRemainingCounts'
             | 'digitFirstMode'
