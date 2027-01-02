@@ -1956,3 +1956,27 @@ button {
 .keypad.mode-center .key-rem {
   font-size: 9px;
 }
+
+/* ==========================================================================
+   Pencil-Mark Match Spotlight (Fish / Pointing Pairs) & Check Marks Warning
+   ========================================================================== */
+
+.cell.is-mark-match .cell-state-layer {
+  background: rgba(15, 118, 110, 0.14);
+  box-shadow: inset 0 0 0 1.5px rgba(15, 118, 110, 0.38);
+}
+
+[data-theme='dark'] .cell.is-mark-match .cell-state-layer {
+  background: rgba(45, 212, 191, 0.14);
+  box-shadow: inset 0 0 0 1.5px rgba(45, 212, 191, 0.42);
+}
+
+.cell.is-mark-warning .cell-state-layer {
+  background: rgba(217, 119, 6, 0.22);
+  box-shadow: inset 0 0 0 2px #d97706;
+}
+
+.key-btn.long-press-pop {
+  transform: scale(0.92);
+  border-color: var(--hint-strong-link);
+}

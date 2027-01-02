@@ -381,3 +381,58 @@ export function convertCornerMarksToCenter(
   }
   return converted;
 }
+
+export interface MarksSanityReport {
+  missingCenterCells: number[];
+  staleMarkCells: number[];
+  totalCenterMarked: number;
+}
+
+/**
+ * Spoiler-free sanity check for CTC pencil marks:
+ * - missingCenterCells: empty cells with non-empty center marks that no longer include the cell's true solution digit.
+ * - staleMarkCells: empty cells whose corner or center marks include a digit already placed in one of their peers.
+ * Never exposes which digit is missing!
+ */
+export function checkMarksSanity(
+  givens: number[],
+  solution: number[],
+  board: BoardSnapshot,
+  peers: number[][]
+): MarksSanityReport {
+  const missingCenterCells: number[] = [];
+  const staleMarkCells: number[] = [];
+  let totalCenterMarked = 0;
+  const hasSolution = solution.length === 81;
+
+  for (let i = 0; i < 81; i++) {
+    if (board.values[i] !== 0 || givens[i] !== 0) continue;
+
+    const cm = board.centers[i];
+    const km = board.corners[i];
+
+    if (cm !== 0) {
+      totalCenterMarked++;
+      if (hasSolution) {
+        const solBit = 1 << (solution[i] - 1);
+        if ((cm & solBit) === 0) {
+          missingCenterCells.push(i);
+        }
+      }
+    }
+
+    const combined = cm | km;
+    if (combined !== 0) {
+      let peerMask = 0;
+      for (const p of peers[i]) {
+        const pv = board.values[p];
+        if (pv > 0) peerMask |= 1 << (pv - 1);
+      }
+      if ((combined & peerMask) !== 0) {
+        staleMarkCells.push(i);
+      }
+    }
+  }
+
+  return { missingCenterCells, staleMarkCells, totalCenterMarked };
+}

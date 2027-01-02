@@ -69,6 +69,7 @@ export interface ModalCallbacks {
   restoreCheckpoint: (id: string) => void;
   deleteCheckpoint: (id: string) => void;
   autoFillCandidates: () => void;
+  checkMyMarks: () => void;
   clearAllMarks: () => void;
   updateGuideQuery: (q: string) => void;
   updateGuideTier: (t: DifficultyTier | 'all') => void;
@@ -306,6 +307,9 @@ export function renderModal(
     bodyHtml = `
       <div>
         <div class="section-label">Quick Pencil Mark Helpers</div>
+        <button class="secondary-cta" id="btn-check-marks" style="margin-bottom:8px;">
+          Check My Marks (No Spoilers · Free)
+        </button>
         <div style="display:flex; gap:8px;">
           <button class="secondary-cta" id="btn-autofill-cands">Auto-Fill Center Candidates</button>
           <button class="secondary-cta" id="btn-clear-marks">Clear All Marks</button>
@@ -666,6 +670,7 @@ export function renderModal(
       cb.submitCustomPuzzle('solve')
     );
   } else if (ctx.modal === 'checkpoints') {
+    host.querySelector('#btn-check-marks')?.addEventListener('click', cb.checkMyMarks);
     host.querySelector('#btn-autofill-cands')?.addEventListener('click', cb.autoFillCandidates);
     host.querySelector('#btn-clear-marks')?.addEventListener('click', cb.clearAllMarks);
     host.querySelector('#btn-save-checkpoint')?.addEventListener('click', cb.saveCheckpoint);

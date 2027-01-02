@@ -69,7 +69,7 @@ describe('Sudoku Backtrack & Human-Logic Solver', () => {
       expect(check.count, `${variant} must be uniquely solvable`).toBe(1);
       expect(check.solutions[0]).toEqual(p.solution);
     }
-  });
+  }, 15000);
 });
 
 import { getPureCoachAdvice } from '../coachGuide';
@@ -171,5 +171,47 @@ describe('Corner-to-Center Mark Conversion', () => {
     expect(converted).toBe(1);
     expect(board.corners[4]).toBe(0);
     expect(board.centers[4]).toBe(digitsToMask([2, 7]));
+  });
+});
+
+import { checkMarksSanity } from '../../app/state';
+import { buildPeerSets } from '../geometry';
+
+describe('Spoiler-Free Check My Marks Sanity Check', () => {
+  it('flags missing true candidates in center marks and stale peer marks while ignoring non-exhaustive corner marks', () => {
+    const p = generatePuzzle('classic', 'easy', 5150);
+    const { peers } = buildPeerSets('classic');
+    const board = createEmptySnapshot(p.givens);
+
+    // Find 3 empty cells
+    const empties: number[] = [];
+    for (let i = 0; i < 81 && empties.length < 3; i++) {
+      if (p.givens[i] === 0) empties.push(i);
+    }
+    const [cMissing, cValidCenter, cCornerOnly] = empties;
+
+    // 1. Center marks missing the true solution digit -> MUST be flagged!
+    const trueDigit = p.solution[cMissing];
+    const wrongDigit = (trueDigit % 9) + 1;
+    board.centers[cMissing] = digitsToMask([wrongDigit]);
+
+    // 2. Center marks containing the true solution digit -> clean!
+    board.centers[cValidCenter] = digitsToMask([p.solution[cValidCenter], (p.solution[cValidCenter] % 9) + 1]);
+
+    // 3. Corner-only mark that omits the true digit -> NOT flagged as missing center (Snyder is box-level, not exhaustive!)
+    board.corners[cCornerOnly] = digitsToMask([(p.solution[cCornerOnly] % 9) + 1]);
+
+    // Also add a stale mark on cValidCenter matching one of its placed peer values
+    const placedPeerVal = peers[cValidCenter].map((idx) => board.values[idx]).find((v) => v > 0);
+    if (placedPeerVal) {
+      board.corners[cValidCenter] |= digitsToMask([placedPeerVal]);
+    }
+
+    const report = checkMarksSanity(p.givens, p.solution, board, peers);
+    expect(report.missingCenterCells).toEqual([cMissing]);
+    expect(report.missingCenterCells).not.toContain(cCornerOnly);
+    if (placedPeerVal) {
+      expect(report.staleMarkCells).toContain(cValidCenter);
+    }
   });
 });

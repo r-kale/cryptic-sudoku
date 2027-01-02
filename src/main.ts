@@ -6,6 +6,7 @@ import {
   analyzeKillerCage,
   buildPeerSets,
   digitBit,
+  rcName,
 } from './engine/geometry';
 import {
   createSolverContext,
@@ -46,6 +47,7 @@ import type { PuzzleScoreState, ScoreEvent } from './app/scoring';
 import {
   bufferKey,
   buildSolverPlayback,
+  checkMarksSanity,
   cloneSnapshot,
   convertCornerMarksToCenter,
   createEmptySnapshot,
@@ -66,6 +68,7 @@ import type {
   BoardSnapshot,
   Checkpoint,
   InputMode,
+  MarksSanityReport,
   SolverPlaybackState,
   ThemeMode,
   UnifiedHelperState,
@@ -119,6 +122,7 @@ class CrypticGridApp {
     advice: null,
     step: null,
   };
+  private markCheckReport: MarksSanityReport | null = null;
 
   private lastScoreEvent: ScoreEvent | null = null;
   private scoreEventTimer: number | null = null;
@@ -695,29 +699,34 @@ class CrypticGridApp {
     }, 420);
   }
 
-  private applyDigitInput(d: number): void {
+  private applyDigitInput(d: number, modeOverride?: InputMode): void {
     if (this.selected.size === 0 || this.playback?.active) return;
 
     const editable = [...this.selected].filter((i) => this.puzzle.givens[i] === 0);
     if (editable.length === 0) return;
 
+    this.markCheckReport = null;
     const bit = digitBit(d);
+    let effectiveMode: InputMode = modeOverride ?? this.mode;
 
     // Zero-penalty safety guard: pressing a number with 2+ empty cells selected in Digit mode
     // automatically switches to Corner/Center marks instead of triggering an accidental mistake penalty!
-    if (this.mode === 'normal') {
+    if (effectiveMode === 'normal') {
       const editableEmpty = editable.filter((i) => this.board.values[i] === 0);
       if (editableEmpty.length >= 2) {
-        this.mode = this.lastMarkMode;
-        this.autoSwitchedFromDigit = true;
-        this.boardShell.dataset.inputMode = this.mode;
+        if (!modeOverride) {
+          this.mode = this.lastMarkMode;
+          this.autoSwitchedFromDigit = true;
+          this.boardShell.dataset.inputMode = this.mode;
+        }
+        effectiveMode = this.lastMarkMode;
         this.showToast(
-          `Switched to ${this.mode === 'corner' ? 'Corner' : 'Center'} marks (${editableEmpty.length} cells)`
+          `Switched to ${effectiveMode === 'corner' ? 'Corner' : 'Center'} marks (${editableEmpty.length} cells)`
         );
       }
     }
 
-    if (this.mode === 'normal') {
+    if (effectiveMode === 'normal') {
       const hasSolution = this.puzzle.solution.length === 81;
 
       // Wrong-digit prevention guard!
@@ -790,7 +799,7 @@ class CrypticGridApp {
     // Pencil marks (Corner or Center)
     this.pushUndo();
     let changed = false;
-    if (this.mode === 'corner') {
+    if (effectiveMode === 'corner') {
       const targets = editable.filter((i) => this.board.values[i] === 0);
       if (targets.length > 0) {
         const allHave = targets.every((i) => (this.board.corners[i] & bit) !== 0);
@@ -800,7 +809,7 @@ class CrypticGridApp {
           changed = true;
         }
       }
-    } else if (this.mode === 'center') {
+    } else if (effectiveMode === 'center') {
       const targets = editable.filter((i) => this.board.values[i] === 0);
       if (targets.length > 0) {
         const allHave = targets.every((i) => (this.board.centers[i] & bit) !== 0);
@@ -959,6 +968,7 @@ class CrypticGridApp {
       advice: null,
       step: null,
     };
+    this.markCheckReport = null;
   }
 
   private toggleUnifiedHelper(): void {
@@ -1228,6 +1238,13 @@ class CrypticGridApp {
     const mappedHintLevel: 1 | 2 | 3 =
       this.helper.stage === 4 ? 3 : this.helper.stage === 3 ? 2 : 1;
 
+    const markWarningCells = this.markCheckReport
+      ? new Set<number>([
+          ...this.markCheckReport.missingCenterCells,
+          ...this.markCheckReport.staleMarkCells,
+        ])
+      : undefined;
+
     updateGridCells(this.cellEls, {
       puzzle: this.puzzle,
       board: this.board,
@@ -1239,6 +1256,7 @@ class CrypticGridApp {
       hintLevel: mappedHintLevel,
       conflictOverrideCell: this.helper.active ? this.helper.conflictCell : undefined,
       rejectedCell: this.rejectedCell,
+      markWarningCells,
       solverOverlay,
     });
 
@@ -1466,6 +1484,54 @@ class CrypticGridApp {
       }
     }
 
+    // 3. Spoiler-Free "Check My Marks" Sanity Report Card
+    if (
+      this.markCheckReport &&
+      (this.markCheckReport.missingCenterCells.length > 0 ||
+        this.markCheckReport.staleMarkCells.length > 0)
+    ) {
+      const rep = this.markCheckReport;
+      const parts: string[] = [];
+      if (rep.missingCenterCells.length > 0) {
+        const list = rep.missingCenterCells.slice(0, 5).map(rcName).join(', ');
+        const extra = rep.missingCenterCells.length > 5 ? ` (+${rep.missingCenterCells.length - 5} more)` : '';
+        parts.push(
+          `**${rep.missingCenterCells.length} cell${rep.missingCenterCells.length > 1 ? 's' : ''}** (${list}${extra}) have Center marks missing their true candidate.`
+        );
+      }
+      if (rep.staleMarkCells.length > 0) {
+        parts.push(
+          `**${rep.staleMarkCells.length} cell${rep.staleMarkCells.length > 1 ? 's' : ''}** contain stale pencil marks already placed in a peer.`
+        );
+      }
+
+      this.contextHost.innerHTML = `
+        <div class="coach-card" id="mark-check-card" style="border-left-color:#d97706;">
+          <div class="coach-header">
+            <span class="coach-tag" style="color:#b45309;">Marks Check · No Spoilers</span>
+            <button class="mini-btn" id="mark-check-dismiss">Close</button>
+          </div>
+          <div class="coach-body">${renderMarkdownLite(parts.join(' '))}</div>
+          ${
+            rep.staleMarkCells.length > 0
+              ? `<div class="coach-actions">
+                   <button class="mini-btn primary" id="btn-clean-stale-marks">Clean Stale Marks</button>
+                 </div>`
+              : ''
+          }
+        </div>
+      `;
+
+      this.contextHost.querySelector('#mark-check-dismiss')?.addEventListener('click', () => {
+        this.markCheckReport = null;
+        this.renderBoardAndControls();
+      });
+      this.contextHost.querySelector('#btn-clean-stale-marks')?.addEventListener('click', () =>
+        this.cleanStaleMarks()
+      );
+      return;
+    }
+
     // 4. Killer Cage Combinations Helper Strip + Contextual Corner -> Center Pill
     let htmlParts: string[] = [];
     let hasKillerCombos = false;
@@ -1690,15 +1756,99 @@ class CrypticGridApp {
       });
     } else {
       this.controlsHost.querySelectorAll<HTMLElement>('[data-digit]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const d = Number(btn.dataset.digit);
+        const d = Number(btn.dataset.digit);
+        let lpTimer: number | null = null;
+        let longPressed = false;
+        let pointerActive = false;
+
+        const clearLp = () => {
+          if (lpTimer !== null) {
+            window.clearTimeout(lpTimer);
+            lpTimer = null;
+          }
+        };
+
+        btn.addEventListener('pointerdown', (e) => {
+          if (e.button !== 0 && e.pointerType === 'mouse') return;
+          pointerActive = true;
+          longPressed = false;
+          clearLp();
+          lpTimer = window.setTimeout(() => {
+            if (!pointerActive) return;
+            longPressed = true;
+            btn.classList.add('long-press-pop');
+            if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+              try {
+                navigator.vibrate(18);
+              } catch {
+                // ignore
+              }
+            }
+            const emptyTargets = [...this.selected].filter(
+              (i) => this.puzzle.givens[i] === 0 && this.board.values[i] === 0
+            );
+            if (emptyTargets.length === 0) {
+              // No empty cells selected -> pin/toggle full-digit scan & pencil-mark spotlight
+              this.scanDigit = this.scanDigit === d ? 0 : d;
+              this.renderBoardAndControls();
+              this.showToast(
+                this.scanDigit ? `Scanning digit ${d}` : 'Digit scan cleared'
+              );
+            } else if (
+              (this.mode === 'corner' || this.mode === 'center') &&
+              emptyTargets.length === 1
+            ) {
+              // Long-press in Corner/Center mode -> quick-place Big Digit without leaving pencil mode!
+              this.applyDigitInput(d, 'normal');
+            } else if (this.mode === 'normal') {
+              // Long-press in Digit mode -> quick-toggle Snyder Corner mark without leaving Digit mode!
+              this.applyDigitInput(d, 'corner');
+            } else {
+              // Multi-selected empty cells in Corner/Center -> toggle scanDigit cleanly
+              this.scanDigit = this.scanDigit === d ? 0 : d;
+              this.renderBoardAndControls();
+            }
+          }, 380);
+        });
+
+        btn.addEventListener('pointerup', () => {
+          clearLp();
+          if (!pointerActive) return;
+          pointerActive = false;
+          if (longPressed) return;
+
           if (this.settings.digitFirstMode) {
             this.activeDigit = this.activeDigit === d ? 0 : d;
             this.renderBoardAndControls();
-          } else {
-            this.applyDigitInput(d);
+            return;
           }
+
+          const editable = [...this.selected].filter((i) => this.puzzle.givens[i] === 0);
+          const hasEditableForMode =
+            this.mode === 'normal'
+              ? editable.length > 0
+              : editable.some((i) => this.board.values[i] === 0);
+
+          if (!hasEditableForMode) {
+            // No editable cell selected -> tap keypad digit directly to scan & spotlight all placed + marked instances!
+            this.scanDigit = this.scanDigit === d ? 0 : d;
+            this.renderBoardAndControls();
+            return;
+          }
+
+          this.applyDigitInput(d);
         });
+
+        btn.addEventListener('pointerleave', () => {
+          pointerActive = false;
+          clearLp();
+        });
+        btn.addEventListener('pointercancel', () => {
+          pointerActive = false;
+          clearLp();
+        });
+        // Prevent mobile browser context menu on long-press
+        btn.addEventListener('contextmenu', (e) => e.preventDefault());
       });
     }
 
@@ -1919,6 +2069,29 @@ class CrypticGridApp {
           this.persist();
           this.renderModalNow();
         },
+        checkMyMarks: () => {
+          const { peers } = buildPeerSets(this.puzzle.variant, this.puzzle.constraints);
+          const rep = checkMarksSanity(
+            this.puzzle.givens,
+            this.puzzle.solution,
+            this.board,
+            peers
+          );
+          this.closeModal();
+          if (rep.missingCenterCells.length === 0 && rep.staleMarkCells.length === 0) {
+            this.markCheckReport = null;
+            this.renderBoardAndControls();
+            this.showToast(
+              rep.totalCenterMarked > 0
+                ? 'All center & corner marks look valid!'
+                : 'No issues found — your marks are clean!'
+            );
+            return;
+          }
+          this.resetHelper();
+          this.markCheckReport = rep;
+          this.renderBoardAndControls();
+        },
         autoFillCandidates: () => {
           this.pushUndo();
           const ctx = createSolverContext(this.puzzle.variant, this.puzzle.constraints);
@@ -1998,6 +2171,35 @@ class CrypticGridApp {
         },
       }
     );
+  }
+
+  private cleanStaleMarks(): void {
+    const { peers } = buildPeerSets(this.puzzle.variant, this.puzzle.constraints);
+    this.pushUndo();
+    let cleaned = 0;
+    for (let i = 0; i < 81; i++) {
+      if (this.board.values[i] !== 0) continue;
+      let peerMask = 0;
+      for (const p of peers[i]) {
+        const pv = this.board.values[p];
+        if (pv > 0) peerMask |= 1 << (pv - 1);
+      }
+      if ((this.board.corners[i] & peerMask) !== 0 || (this.board.centers[i] & peerMask) !== 0) {
+        this.board.corners[i] &= ~peerMask;
+        this.board.centers[i] &= ~peerMask;
+        cleaned++;
+      }
+    }
+    if (cleaned === 0) {
+      this.undoStack.pop();
+      return;
+    }
+    // Re-evaluate report after cleaning stale marks
+    const rep = checkMarksSanity(this.puzzle.givens, this.puzzle.solution, this.board, peers);
+    this.markCheckReport = rep.missingCenterCells.length > 0 ? rep : null;
+    this.persist();
+    this.renderAll();
+    this.showToast(`Cleaned stale marks in ${cleaned} cell${cleaned > 1 ? 's' : ''}`);
   }
 
   private togglePause(): void {

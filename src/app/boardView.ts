@@ -37,6 +37,7 @@ export interface BoardRenderParams {
   hintLevel: 1 | 2 | 3;
   conflictOverrideCell?: number;
   rejectedCell?: number;
+  markWarningCells?: Set<number>;
   solverOverlay?: {
     values: number[];
     cands: number[];
@@ -461,6 +462,7 @@ export function updateGridCells(
     hintLevel,
     conflictOverrideCell,
     rejectedCell,
+    markWarningCells,
     solverOverlay,
   } = params;
 
@@ -516,6 +518,8 @@ export function updateGridCells(
     }
   }
 
+  const hlBit = highlightDigit > 0 ? 1 << (highlightDigit - 1) : 0;
+
   for (let i = 0; i < 81; i++) {
     const el = cellEls[i];
     const val = displayValues[i];
@@ -523,18 +527,27 @@ export function updateGridCells(
     const isSel = !isPlayback && selected.has(i);
     const isPeer = peerSet.has(i);
     const isSame = highlightDigit > 0 && val === highlightDigit;
+    const isMarkMatch =
+      !isPlayback &&
+      hlBit !== 0 &&
+      val === 0 &&
+      !isPeer &&
+      ((board.corners[i] | board.centers[i]) & hlBit) !== 0;
     const isConflict = errors.has(i);
     const isRejected = !isPlayback && rejectedCell === i;
+    const isMarkWarning = !isPlayback && Boolean(markWarningCells?.has(i));
 
     el.className = 'cell';
     if (isGiven) el.classList.add('is-given');
     else if (val > 0) el.classList.add('is-user');
     if (isPeer) el.classList.add('is-peer');
     if (isSame) el.classList.add('is-same-digit');
+    else if (isMarkMatch) el.classList.add('is-mark-match');
     if (colorASet.has(i)) el.classList.add('is-hint-color-a');
     else if (colorBSet.has(i)) el.classList.add('is-hint-color-b');
     else if (focusSet.has(i)) el.classList.add('is-hint-focus');
     else if (secondarySet.has(i)) el.classList.add('is-hint-secondary');
+    if (isMarkWarning) el.classList.add('is-mark-warning');
     if (isSel) el.classList.add('is-selected');
     if (isConflict) el.classList.add('is-conflict');
     if (isRejected) el.classList.add('is-rejected');
