@@ -527,6 +527,7 @@ export function updateGridCells(
     const isSel = !isPlayback && selected.has(i);
     const isPeer = peerSet.has(i);
     const isSame = highlightDigit > 0 && val === highlightDigit;
+    const isOccupiedBlocked = !isPlayback && highlightDigit > 0 && val > 0 && !isSame;
     const isMarkMatch =
       !isPlayback &&
       hlBit !== 0 &&
@@ -540,7 +541,7 @@ export function updateGridCells(
     el.className = 'cell';
     if (isGiven) el.classList.add('is-given');
     else if (val > 0) el.classList.add('is-user');
-    if (isPeer) el.classList.add('is-peer');
+    if (isPeer || isOccupiedBlocked) el.classList.add('is-peer');
     if (isSame) el.classList.add('is-same-digit');
     else if (isMarkMatch) el.classList.add('is-mark-match');
     if (colorASet.has(i)) el.classList.add('is-hint-color-a');
