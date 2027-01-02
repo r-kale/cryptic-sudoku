@@ -49,6 +49,7 @@ export interface ModalContext {
   customVariant: 'classic' | 'anti-knight' | 'anti-king' | 'diagonal';
   customError: string;
   customBusy: boolean;
+  appVersion: string;
 }
 
 export interface ModalCallbacks {
@@ -85,6 +86,7 @@ export interface ModalCallbacks {
   ) => void;
   copyShareLink: () => void;
   copyPuzzle81: () => void;
+  forceAppUpdate: () => void;
 }
 
 const ALL_VARIANTS: VariantType[] = [
@@ -524,6 +526,10 @@ export function renderModal(
           <strong>Android (Chrome):</strong> Tap <strong>⋮ Menu</strong> → <strong>Add to Home screen / Install App</strong>.<br/>
           Once added, CrypticGrid launches full-screen and generates infinite puzzles completely offline!
         </div>
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:10px;">
+          <span style="font-size:12px; color:var(--ink-muted); font-family:'JetBrains Mono',monospace;">Build ${escapeHtml(ctx.appVersion)}</span>
+          <button class="mini-btn" id="btn-force-update" style="height:32px; padding:0 12px;">Refresh / Update App</button>
+        </div>
       </div>
     `;
   } else if (ctx.modal === 'victory') {
@@ -714,6 +720,7 @@ export function renderModal(
         )
       );
     });
+    host.querySelector('#btn-force-update')?.addEventListener('click', cb.forceAppUpdate);
   } else if (ctx.modal === 'victory') {
     host.querySelector('#btn-victory-next')?.addEventListener('click', () =>
       cb.startNewPuzzle(ctx.puzzle.variant, ctx.puzzle.difficulty)

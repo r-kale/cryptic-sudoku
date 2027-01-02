@@ -74,6 +74,8 @@ import type {
   UnifiedHelperState,
 } from './app/state';
 
+const APP_VERSION = 'v9';
+
 const THEME_META_COLOR: Record<ThemeMode, string> = {
   paper: '#f5f2e9',
   sepia: '#ebe2ce',
@@ -182,7 +184,24 @@ class CrypticGridApp {
 
   private registerServiceWorker(): void {
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js').catch(() => undefined);
+      let reloading = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (reloading) return;
+        reloading = true;
+        window.location.reload();
+      });
+
+      navigator.serviceWorker
+        .register('./sw.js', { updateViaCache: 'none' })
+        .then((reg) => {
+          reg.update().catch(() => undefined);
+          document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+              reg.update().catch(() => undefined);
+            }
+          });
+        })
+        .catch(() => undefined);
     }
   }
 
@@ -1907,6 +1926,7 @@ class CrypticGridApp {
         customVariant: this.customVariant,
         customError: this.customError,
         customBusy: this.customBusy,
+        appVersion: APP_VERSION,
       },
       {
         close: () => this.closeModal(),
@@ -2168,6 +2188,23 @@ class CrypticGridApp {
             () => this.showToast('81-char puzzle string copied!'),
             () => this.showToast(str)
           );
+        },
+        forceAppUpdate: async () => {
+          this.persist();
+          this.showToast('Checking for latest version…');
+          try {
+            if ('caches' in window) {
+              const keys = await caches.keys();
+              await Promise.all(keys.map((k) => caches.delete(k)));
+            }
+            if ('serviceWorker' in navigator) {
+              const regs = await navigator.serviceWorker.getRegistrations();
+              await Promise.all(regs.map((r) => r.update().catch(() => undefined)));
+            }
+          } catch {
+            // ignore
+          }
+          window.location.reload();
         },
       }
     );
