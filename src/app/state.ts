@@ -58,20 +58,21 @@ export interface AppStats {
   byKey: Record<string, CategoryStat>;
 }
 
-/** State for the Solve Bulb (3-stage solver hint that can reveal & apply steps) */
-export interface SolveHintState {
+/**
+ * Unified progressive Coach -> Hint -> Solution helper state.
+ * Stage 1: Broad scanning direction & CTC habit (Free, zero spoilers)
+ * Stage 2: Technique explanation & mindset (Free, still zero spoilers — offers push to Spotlight)
+ * Stage 3: Exact cell spotlight & SVG chain links (−35 pts — offers push to Convert to Solution)
+ * Stage 4: Full logical deduction & Apply Step (−75 pts)
+ */
+export interface UnifiedHelperState {
   active: boolean;
-  level: 1 | 2 | 3;
+  stage: 1 | 2 | 3 | 4;
+  maxPaidStage: 0 | 3 | 4;
+  advice: PureCoachAdvice | null;
   step: SolverStep | null;
   conflictCell?: number;
   message?: string;
-}
-
-/** State for the Guide-Only CTC Coach (never reveals the answer cell or solution digit) */
-export interface PureCoachState {
-  active: boolean;
-  depth: 1 | 2;
-  advice: PureCoachAdvice | null;
 }
 
 export interface SolverPlaybackState {

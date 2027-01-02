@@ -66,10 +66,9 @@ import type {
   BoardSnapshot,
   Checkpoint,
   InputMode,
-  PureCoachState,
-  SolveHintState,
   SolverPlaybackState,
   ThemeMode,
+  UnifiedHelperState,
 } from './app/state';
 
 const THEME_META_COLOR: Record<ThemeMode, string> = {
@@ -110,11 +109,14 @@ class CrypticGridApp {
   private loadingPuzzle = false;
   private loadingLabel = '';
 
-  // Two distinct helpers:
-  // 1. pureCoach = Guide-Only Coach (Compass icon, free, zero spoilers)
-  // 2. solveHint = Solve Bulb (Lightbulb icon, progressive solver with point cost)
-  private pureCoach: PureCoachState = { active: false, depth: 1, advice: null };
-  private solveHint: SolveHintState = { active: false, level: 1, step: null };
+  // Single unified progressive helper: Free Coaching (Stages 1–2) -> Push to Spotlight / Solution (Stages 3–4)
+  private helper: UnifiedHelperState = {
+    active: false,
+    stage: 1,
+    maxPaidStage: 0,
+    advice: null,
+    step: null,
+  };
 
   private lastScoreEvent: ScoreEvent | null = null;
   private scoreEventTimer: number | null = null;
@@ -155,7 +157,6 @@ class CrypticGridApp {
   private tierChipEl!: HTMLElement;
   private undoBtn!: HTMLButtonElement;
   private redoBtn!: HTMLButtonElement;
-  private coachBtn!: HTMLButtonElement;
   private hintBtn!: HTMLButtonElement;
   private contextHost!: HTMLElement;
   private controlsHost!: HTMLElement;
@@ -205,10 +206,7 @@ class CrypticGridApp {
           <button class="icon-btn" id="btn-redo" aria-label="Redo" title="Redo">
             <svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
           </button>
-          <button class="icon-btn" id="btn-pure-coach" aria-label="CTC Coach (Guide only, no spoilers)" title="CTC Coach (Guide Only)">
-            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
-          </button>
-          <button class="icon-btn" id="btn-coach-hint" aria-label="Solve Hint (Reveals logical step)" title="Solve Hint">
+          <button class="icon-btn" id="btn-coach-hint" aria-label="CTC Coach & Hint" title="Coach & Hint (Starts spoiler-free)">
             <svg viewBox="0 0 24 24"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2h6c0-.8.4-1.5 1-2A7 7 0 0 0 12 2z"/></svg>
           </button>
           <button class="icon-btn" id="btn-open-settings" aria-label="Settings and stats" title="Settings & Stats">
@@ -259,7 +257,6 @@ class CrypticGridApp {
     this.tierChipEl = this.root.querySelector('#tier-chip')!;
     this.undoBtn = this.root.querySelector('#btn-undo')!;
     this.redoBtn = this.root.querySelector('#btn-redo')!;
-    this.coachBtn = this.root.querySelector('#btn-pure-coach')!;
     this.hintBtn = this.root.querySelector('#btn-coach-hint')!;
     this.contextHost = this.root.querySelector('#context-host')!;
     this.controlsHost = this.root.querySelector('#controls-host')!;
@@ -301,8 +298,7 @@ class CrypticGridApp {
     this.root.querySelector('#btn-resume-veil')!.addEventListener('click', () => this.togglePause());
     this.undoBtn.addEventListener('click', () => this.undo());
     this.redoBtn.addEventListener('click', () => this.redo());
-    this.coachBtn.addEventListener('click', () => this.requestPureCoach());
-    this.hintBtn.addEventListener('click', () => this.requestSolveHint());
+    this.hintBtn.addEventListener('click', () => this.toggleUnifiedHelper());
     this.root.querySelector('#btn-open-settings')!.addEventListener('click', () => {
       this.openModal('settings');
     });
@@ -391,8 +387,7 @@ class CrypticGridApp {
     this.elapsedSec = 0;
     this.paused = false;
     this.completed = false;
-    this.pureCoach = { active: false, depth: 1, advice: null };
-    this.solveHint = { active: false, level: 1, step: null };
+    this.resetHelper();
     this.activeDigit = 0;
     this.scanDigit = 0;
     this.selected = new Set([puzzle.givens.findIndex((v) => v === 0) ?? 40]);
@@ -605,8 +600,7 @@ class CrypticGridApp {
       else if (lower === 'x') this.setMode('corner');
       else if (lower === 'c') this.setMode('center');
       else if (lower === 'v') this.setMode('color');
-      else if (lower === 'g') this.requestPureCoach();
-      else if (lower === 'h') this.requestSolveHint();
+      else if (lower === 'g' || lower === 'h') this.toggleUnifiedHelper();
       else if (lower === 'm') this.convertSelectedCorners('merge');
       else if (e.key === ' ') {
         e.preventDefault();
@@ -741,12 +735,9 @@ class CrypticGridApp {
         return;
       }
 
-      // Refresh or dismiss active helper cards after placing a digit
-      if (this.solveHint.active) {
-        this.solveHint = { active: false, level: 1, step: null };
-      }
-      if (this.pureCoach.active) {
-        this.pureCoach = { active: false, depth: 1, advice: null };
+      // Dismiss active helper card after placing a digit
+      if (this.helper.active) {
+        this.resetHelper();
       }
 
       this.checkCompletion();
@@ -852,8 +843,7 @@ class CrypticGridApp {
     if (this.undoStack.length === 0 || this.playback?.active) return;
     this.redoStack.push(cloneSnapshot(this.board));
     this.board = this.undoStack.pop()!;
-    this.solveHint = { active: false, level: 1, step: null };
-    this.pureCoach = { active: false, depth: 1, advice: null };
+    this.resetHelper();
     this.persist();
     this.renderAll();
   }
@@ -862,8 +852,7 @@ class CrypticGridApp {
     if (this.redoStack.length === 0 || this.playback?.active) return;
     this.undoStack.push(cloneSnapshot(this.board));
     this.board = this.redoStack.pop()!;
-    this.solveHint = { active: false, level: 1, step: null };
-    this.pureCoach = { active: false, depth: 1, advice: null };
+    this.resetHelper();
     this.persist();
     this.renderAll();
   }
@@ -918,24 +907,67 @@ class CrypticGridApp {
   }
 
   // ==========================================================================
-  // GUIDE-ONLY CTC COACH (COMPASS ICON — ZERO SPOILERS, ZERO PENALTY!)
+  // UNIFIED PROGRESSIVE HELPER (FREE COACH -> PUSH TO SPOTLIGHT / SOLUTION)
   // ==========================================================================
 
-  private requestPureCoach(): void {
+  private resetHelper(): void {
+    this.helper = {
+      active: false,
+      stage: 1,
+      maxPaidStage: 0,
+      advice: null,
+      step: null,
+    };
+  }
+
+  private toggleUnifiedHelper(): void {
     if (this.playback?.active || this.paused) return;
 
-    // Close Solve Bulb if open
-    if (this.solveHint.active) {
-      this.solveHint = { active: false, level: 1, step: null };
+    // Tapping the topbar button while already open simply closes the card (no accidental paid escalation!)
+    if (this.helper.active) {
+      this.resetHelper();
+      this.renderAll();
+      return;
     }
 
-    if (this.pureCoach.active && this.pureCoach.advice) {
-      if (this.pureCoach.depth < 2 && this.pureCoach.advice.kind === 'advice') {
-        this.pureCoach.depth = 2;
-        this.renderAll();
-        return;
+    // Check for any wrong entry (e.g. if Prevent Wrong Digits is turned off) before coaching
+    if (this.puzzle.solution.length === 81) {
+      for (let i = 0; i < 81; i++) {
+        if (
+          this.puzzle.givens[i] === 0 &&
+          this.board.values[i] > 0 &&
+          this.board.values[i] !== this.puzzle.solution[i]
+        ) {
+          this.helper = {
+            active: true,
+            stage: 1,
+            maxPaidStage: 0,
+            advice: null,
+            step: null,
+            conflictCell: i,
+            message: `Hold on — your entry **${this.board.values[i]}** at **r${((i / 9) | 0) + 1}c${(i % 9) + 1}** conflicts with the puzzle’s unique solution! Fix it or revert to a Checkpoint before continuing.`,
+          };
+          this.renderAll();
+          return;
+        }
       }
-      this.pureCoach = { active: false, depth: 1, advice: null };
+    }
+
+    const res = getCoachHint(this.puzzle, this.board.values, this.board.eliminatedMasks);
+    if (res.kind === 'solved') {
+      this.showToast('Board is already solved!');
+      return;
+    }
+    if (res.kind === 'conflict') {
+      this.helper = {
+        active: true,
+        stage: 1,
+        maxPaidStage: 0,
+        advice: null,
+        step: null,
+        conflictCell: res.cell,
+        message: res.message,
+      };
       this.renderAll();
       return;
     }
@@ -953,102 +985,38 @@ class CrypticGridApp {
       this.score.coachUsed += 1;
     }
 
-    this.pureCoach = {
+    this.helper = {
       active: true,
-      depth: 1,
+      stage: 1,
+      maxPaidStage: 0,
       advice,
+      step: res.kind === 'step' ? res.step : null,
     };
     this.persist();
     this.renderAll();
   }
 
-  // ==========================================================================
-  // 3-STAGE SOLVE BULB (LIGHTBULB ICON — PROGRESSIVE SOLVER WITH COST)
-  // ==========================================================================
+  private setHelperStage(target: 1 | 2 | 3 | 4): void {
+    if (!this.helper.active) return;
 
-  private requestSolveHint(): void {
-    if (this.playback?.active || this.paused) return;
-
-    // Close Pure Coach if open
-    if (this.pureCoach.active) {
-      this.pureCoach = { active: false, depth: 1, advice: null };
+    // Charge transparently ONLY the first time the player pushes into Stage 3 (−35) or Stage 4 (−75)
+    if (target === 3 && this.helper.maxPaidStage < 3) {
+      this.helper.maxPaidStage = 3;
+      const ev = scoreHintPenalty(this.score, 2);
+      this.flashScoreEvent(ev);
+    } else if (target === 4 && this.helper.maxPaidStage < 4) {
+      this.helper.maxPaidStage = 4;
+      const ev = scoreHintPenalty(this.score, 3);
+      this.flashScoreEvent(ev);
     }
 
-    if (this.solveHint.active && this.solveHint.step) {
-      if (this.solveHint.level < 3) {
-        const nextLevel = (this.solveHint.level + 1) as 1 | 2 | 3;
-        this.solveHint.level = nextLevel;
-        const ev = scoreHintPenalty(this.score, nextLevel);
-        this.flashScoreEvent(ev);
-        this.persist();
-        this.renderAll();
-        return;
-      }
-      this.solveHint = { active: false, level: 1, step: null };
-      this.renderAll();
-      return;
-    }
-
-    if (this.puzzle.solution.length === 81) {
-      for (let i = 0; i < 81; i++) {
-        if (
-          this.puzzle.givens[i] === 0 &&
-          this.board.values[i] > 0 &&
-          this.board.values[i] !== this.puzzle.solution[i]
-        ) {
-          this.solveHint = {
-            active: true,
-            level: 3,
-            step: null,
-            conflictCell: i,
-            message: `Hold on — your entry **${this.board.values[i]}** at **r${((i / 9) | 0) + 1}c${(i % 9) + 1}** conflicts with the puzzle’s unique solution! Fix it or revert to a Checkpoint before continuing.`,
-          };
-          this.renderAll();
-          return;
-        }
-      }
-    }
-
-    const res = getCoachHint(this.puzzle, this.board.values, this.board.eliminatedMasks);
-    if (res.kind === 'solved') {
-      this.showToast('Board is already solved!');
-      return;
-    }
-    if (res.kind === 'conflict') {
-      this.solveHint = {
-        active: true,
-        level: 3,
-        step: null,
-        conflictCell: res.cell,
-        message: res.message,
-      };
-      this.renderAll();
-      return;
-    }
-    if (res.kind === 'none') {
-      this.solveHint = {
-        active: true,
-        level: 3,
-        step: null,
-        message: res.message,
-      };
-      this.renderAll();
-      return;
-    }
-
-    const ev = scoreHintPenalty(this.score, 1);
-    this.flashScoreEvent(ev);
-    this.solveHint = {
-      active: true,
-      level: 1,
-      step: res.step,
-    };
+    this.helper.stage = target;
     this.persist();
     this.renderAll();
   }
 
-  private applySolveHintStep(): void {
-    const step = this.solveHint.step;
+  private applyHelperStep(): void {
+    const step = this.helper.step;
     if (!step) return;
 
     this.pushUndo();
@@ -1077,7 +1045,7 @@ class CrypticGridApp {
       this.board.centers[e.cell] &= ~bit;
     }
 
-    this.solveHint = { active: false, level: 1, step: null };
+    this.resetHelper();
     this.checkCompletion();
     this.persist();
     this.renderAll();
@@ -1154,8 +1122,8 @@ class CrypticGridApp {
     this.timerEl.textContent = this.paused ? 'PAUSED' : formatTime(this.elapsedSec);
     this.undoBtn.disabled = this.undoStack.length === 0 || Boolean(this.playback?.active);
     this.redoBtn.disabled = this.redoStack.length === 0 || Boolean(this.playback?.active);
-    this.coachBtn.classList.toggle('coach-active', this.pureCoach.active);
-    this.hintBtn.classList.toggle('accent-active', this.solveHint.active);
+    this.hintBtn.classList.toggle('coach-active', this.helper.active && this.helper.stage <= 2);
+    this.hintBtn.classList.toggle('accent-active', this.helper.active && this.helper.stage >= 3);
 
     this.boardShell.classList.toggle('paused', this.paused);
     this.pauseVeil.style.display = this.paused ? 'flex' : 'none';
@@ -1215,6 +1183,9 @@ class CrypticGridApp {
         : undefined;
 
     const effectiveDigit = this.activeDigit > 0 ? this.activeDigit : this.scanDigit;
+    const showSolverOverlay = this.helper.active && this.helper.stage >= 3;
+    const mappedHintLevel: 1 | 2 | 3 =
+      this.helper.stage === 4 ? 3 : this.helper.stage === 3 ? 2 : 1;
 
     updateGridCells(this.cellEls, {
       puzzle: this.puzzle,
@@ -1223,9 +1194,9 @@ class CrypticGridApp {
       lastSelected: this.lastSelected,
       activeDigit: effectiveDigit,
       settings: this.settings,
-      hintStep: this.solveHint.active ? this.solveHint.step : null,
-      hintLevel: this.solveHint.level,
-      conflictOverrideCell: this.solveHint.active ? this.solveHint.conflictCell : undefined,
+      hintStep: showSolverOverlay ? this.helper.step : null,
+      hintLevel: mappedHintLevel,
+      conflictOverrideCell: this.helper.active ? this.helper.conflictCell : undefined,
       rejectedCell: this.rejectedCell,
       solverOverlay,
     });
@@ -1235,8 +1206,8 @@ class CrypticGridApp {
     } else {
       renderHintsSVG(
         this.svgHints,
-        this.solveHint.active ? this.solveHint.step : null,
-        this.solveHint.level >= 2
+        showSolverOverlay ? this.helper.step : null,
+        showSolverOverlay
       );
     }
 
@@ -1309,150 +1280,149 @@ class CrypticGridApp {
       return;
     }
 
-    // 2. Guide-Only CTC Coach Card (Compass button — ZERO spoilers, ZERO penalty!)
-    if (this.pureCoach.active && this.pureCoach.advice) {
-      const adv = this.pureCoach.advice;
-      const isMindset = this.pureCoach.depth >= 2;
-      this.contextHost.innerHTML = `
-        <div class="coach-card pure-coach" id="pure-coach-card">
-          <div class="coach-header">
-            <div class="coach-badge-row">
-              <span class="coach-tag">CTC Coach · No Spoilers</span>
-              <span class="tier-chip" style="background:rgba(15,118,110,0.14); color:var(--hint-strong-link);">${adv.broadHintLabel}</span>
-            </div>
-            <button class="mini-btn" id="pure-coach-dismiss">Close</button>
-          </div>
-          <div class="coach-body">${renderMarkdownLite(isMindset ? adv.strategy : adv.direction)}</div>
-          ${
-            !isMindset
-              ? `<div class="coach-habit-note">${renderMarkdownLite(adv.markingTip)}</div>`
-              : ''
-          }
-          <div class="coach-actions">
-            ${
-              !isMindset && adv.kind === 'advice'
-                ? `<button class="mini-btn primary" id="pure-coach-more" style="background:var(--hint-strong-link);">Technique Mindset (No Spoilers)</button>`
-                : ''
-            }
-            ${
-              isMindset
-                ? `<button class="mini-btn" id="pure-coach-back">← Direction</button>`
-                : ''
-            }
-            ${
-              isMindset && adv.techniqueName
-                ? `<button class="mini-btn primary" id="pure-coach-guide" style="background:var(--hint-strong-link);">Open Field Guide</button>`
-                : ''
-            }
-          </div>
-        </div>
-      `;
-
-      this.contextHost.querySelector('#pure-coach-dismiss')?.addEventListener('click', () => {
-        this.pureCoach = { active: false, depth: 1, advice: null };
-        this.renderAll();
-      });
-      this.contextHost.querySelector('#pure-coach-more')?.addEventListener('click', () => {
-        this.pureCoach.depth = 2;
-        this.renderAll();
-      });
-      this.contextHost.querySelector('#pure-coach-back')?.addEventListener('click', () => {
-        this.pureCoach.depth = 1;
-        this.renderAll();
-      });
-      this.contextHost.querySelector('#pure-coach-guide')?.addEventListener('click', () => {
-        this.guideQuery = adv.techniqueName ?? '';
-        this.guideTier = 'all';
-        this.openModal('guide');
-      });
-      return;
-    }
-
-    // 3. Active 3-Stage Solve Bulb Card (Lightbulb button — reveals exact move with cost)
-    if (this.solveHint.active) {
-      const step = this.solveHint.step;
-      if (!step) {
+    // 2. Unified Progressive Helper Card:
+    //    Stage 1 (Direction · Free) -> Stage 2 (Technique Explanation · Free + push to Spotlight)
+    //    -> Stage 3 (Cell Spotlight · −35 + push to Solution) -> Stage 4 (Full Solution · −75 + Apply Step)
+    if (this.helper.active) {
+      // Conflict / error notice
+      if (this.helper.message) {
         this.contextHost.innerHTML = `
-          <div class="coach-card">
+          <div class="coach-card" id="unified-helper-card">
             <div class="coach-header">
-              <span class="coach-tag">Solve Hint Notice</span>
-              <button class="mini-btn" id="coach-dismiss">Dismiss</button>
+              <span class="coach-tag">Coach Notice</span>
+              <button class="mini-btn" id="helper-dismiss">Dismiss</button>
             </div>
-            <div class="coach-body">${renderMarkdownLite(this.solveHint.message ?? '')}</div>
+            <div class="coach-body">${renderMarkdownLite(this.helper.message)}</div>
           </div>
         `;
-        this.contextHost.querySelector('#coach-dismiss')?.addEventListener('click', () => {
-          this.solveHint = { active: false, level: 1, step: null };
+        this.contextHost.querySelector('#helper-dismiss')?.addEventListener('click', () => {
+          this.resetHelper();
           this.renderAll();
         });
         return;
       }
 
-      const text =
-        this.solveHint.level === 1
-          ? step.hints.level1
-          : this.solveHint.level === 2
-            ? step.hints.level2
-            : step.hints.level3;
-      const stageLabel =
-        this.solveHint.level === 1
-          ? 'Solve Hint · Stage 1'
-          : this.solveHint.level === 2
-            ? 'Solve Hint · Stage 2'
-            : 'Solve Hint · Solution';
+      const stage = this.helper.stage;
+      const adv = this.helper.advice;
+      const step = this.helper.step;
 
-      this.contextHost.innerHTML = `
-        <div class="coach-card" id="solve-hint-card">
-          <div class="coach-header">
-            <div class="coach-badge-row">
-              <span class="coach-tag">${stageLabel}</span>
+      if (stage <= 2 && adv) {
+        const isExplanation = stage === 2;
+        const canPushToCells = Boolean(step);
+        const spotCostLabel = this.helper.maxPaidStage >= 3 ? 'Spotlight Cells' : 'Spotlight Cells (−35)';
+
+        this.contextHost.innerHTML = `
+          <div class="coach-card pure-coach" id="unified-helper-card">
+            <div class="coach-header">
+              <div class="coach-badge-row">
+                <span class="coach-tag">${isExplanation ? 'Hint · Explanation (Free)' : 'Hint · Direction (Free)'}</span>
+                <span class="tier-chip" style="background:rgba(15,118,110,0.14); color:var(--hint-strong-link);">${adv.broadHintLabel}</span>
+              </div>
+              <button class="mini-btn" id="helper-dismiss">Close</button>
+            </div>
+            <div class="coach-body">${renderMarkdownLite(isExplanation ? adv.strategy : adv.direction)}</div>
+            ${
+              !isExplanation
+                ? `<div class="coach-habit-note">${renderMarkdownLite(adv.markingTip)}</div>`
+                : ''
+            }
+            <div class="coach-actions">
               ${
-                this.solveHint.level >= 2
-                  ? `<button class="coach-tech-btn" id="coach-learn-btn">${step.technique}</button>`
+                !isExplanation && adv.kind === 'advice'
+                  ? `<button class="mini-btn primary" id="helper-to-stage2" style="background:var(--hint-strong-link);">Explain Technique (Free)</button>`
+                  : ''
+              }
+              ${
+                isExplanation
+                  ? `<button class="mini-btn" id="helper-to-stage1">← Hint</button>`
+                  : ''
+              }
+              ${
+                isExplanation && adv.techniqueName
+                  ? `<button class="mini-btn" id="helper-open-guide">Field Guide</button>`
+                  : ''
+              }
+              ${
+                isExplanation && canPushToCells
+                  ? `<button class="mini-btn primary" id="helper-to-stage3">${spotCostLabel}</button>`
                   : ''
               }
             </div>
-            <button class="mini-btn" id="coach-dismiss">Close</button>
           </div>
-          <div class="coach-body">${renderMarkdownLite(text)}</div>
-          <div class="coach-actions">
-            ${
-              this.solveHint.level < 3
-                ? `<button class="mini-btn primary" id="coach-more-btn">${this.solveHint.level === 1 ? 'Reveal Cells (−35)' : 'Full Solution (−75)'}</button>`
-                : `<button class="mini-btn primary" id="coach-apply-btn">Apply Step</button>`
-            }
-            ${
-              this.solveHint.level >= 2
-                ? `<button class="mini-btn" id="coach-guide-btn">Learn Technique</button>`
-                : ''
-            }
-          </div>
-        </div>
-      `;
+        `;
 
-      this.contextHost.querySelector('#coach-dismiss')?.addEventListener('click', () => {
-        this.solveHint = { active: false, level: 1, step: null };
-        this.renderAll();
-      });
-      this.contextHost.querySelector('#coach-more-btn')?.addEventListener('click', () => {
-        const nextLevel = Math.min(3, this.solveHint.level + 1) as 1 | 2 | 3;
-        this.solveHint.level = nextLevel;
-        const ev = scoreHintPenalty(this.score, nextLevel);
-        this.flashScoreEvent(ev);
-        this.persist();
-        this.renderAll();
-      });
-      this.contextHost.querySelector('#coach-apply-btn')?.addEventListener('click', () =>
-        this.applySolveHintStep()
-      );
-      const openDoc = () => {
-        this.guideQuery = step.technique;
-        this.guideTier = 'all';
-        this.openModal('guide');
-      };
-      this.contextHost.querySelector('#coach-learn-btn')?.addEventListener('click', openDoc);
-      this.contextHost.querySelector('#coach-guide-btn')?.addEventListener('click', openDoc);
-      return;
+        this.contextHost.querySelector('#helper-dismiss')?.addEventListener('click', () => {
+          this.resetHelper();
+          this.renderAll();
+        });
+        this.contextHost.querySelector('#helper-to-stage2')?.addEventListener('click', () =>
+          this.setHelperStage(2)
+        );
+        this.contextHost.querySelector('#helper-to-stage1')?.addEventListener('click', () =>
+          this.setHelperStage(1)
+        );
+        this.contextHost.querySelector('#helper-to-stage3')?.addEventListener('click', () =>
+          this.setHelperStage(3)
+        );
+        this.contextHost.querySelector('#helper-open-guide')?.addEventListener('click', () => {
+          this.guideQuery = adv.techniqueName ?? '';
+          this.guideTier = 'all';
+          this.openModal('guide');
+        });
+        return;
+      }
+
+      if (step) {
+        const isSolution = stage === 4;
+        const text = isSolution ? step.hints.level3 : step.hints.level2;
+        const stageLabel = isSolution ? 'Solution · Ready to Apply' : 'Hint · Cell Spotlight';
+        const solCostLabel =
+          this.helper.maxPaidStage >= 4 ? 'Show Solution' : 'Convert to Solution (−75)';
+
+        this.contextHost.innerHTML = `
+          <div class="coach-card" id="unified-helper-card">
+            <div class="coach-header">
+              <div class="coach-badge-row">
+                <span class="coach-tag">${stageLabel}</span>
+                <button class="coach-tech-btn" id="helper-open-guide">${step.technique}</button>
+              </div>
+              <button class="mini-btn" id="helper-dismiss">Close</button>
+            </div>
+            <div class="coach-body">${renderMarkdownLite(text)}</div>
+            <div class="coach-actions">
+              ${
+                !isSolution
+                  ? `<button class="mini-btn" id="helper-to-stage2">← Back</button>
+                     <button class="mini-btn primary" id="helper-to-stage4">${solCostLabel}</button>`
+                  : `<button class="mini-btn primary" id="helper-apply-btn">Apply Step</button>`
+              }
+              <button class="mini-btn" id="helper-guide-btn">Learn Technique</button>
+            </div>
+          </div>
+        `;
+
+        this.contextHost.querySelector('#helper-dismiss')?.addEventListener('click', () => {
+          this.resetHelper();
+          this.renderAll();
+        });
+        this.contextHost.querySelector('#helper-to-stage2')?.addEventListener('click', () =>
+          this.setHelperStage(2)
+        );
+        this.contextHost.querySelector('#helper-to-stage4')?.addEventListener('click', () =>
+          this.setHelperStage(4)
+        );
+        this.contextHost.querySelector('#helper-apply-btn')?.addEventListener('click', () =>
+          this.applyHelperStep()
+        );
+        const openDoc = () => {
+          this.guideQuery = step.technique;
+          this.guideTier = 'all';
+          this.openModal('guide');
+        };
+        this.contextHost.querySelector('#helper-open-guide')?.addEventListener('click', openDoc);
+        this.contextHost.querySelector('#helper-guide-btn')?.addEventListener('click', openDoc);
+        return;
+      }
     }
 
     // 4. Killer Cage Combinations Helper Strip + Contextual Corner -> Center Pill
@@ -1887,8 +1857,7 @@ class CrypticGridApp {
           if (!cp) return;
           this.pushUndo();
           this.board = cloneSnapshot(cp.snapshot);
-          this.solveHint = { active: false, level: 1, step: null };
-          this.pureCoach = { active: false, depth: 1, advice: null };
+          this.resetHelper();
           this.closeModal();
           this.persist();
           this.renderAll();
