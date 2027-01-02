@@ -1879,3 +1879,80 @@ button {
   gap: 5px;
   flex-shrink: 0;
 }
+
+/* ==========================================================================
+   Mode-Aware Selection Rings & Mode-Shaped Keypad (Digit / Corner / Center)
+   ========================================================================== */
+
+.board-shell[data-input-mode='corner'] .cell.is-selected .cell-state-layer {
+  background: rgba(15, 118, 110, 0.17);
+  box-shadow: none;
+  outline: 2px dashed var(--hint-strong-link);
+  outline-offset: -2.5px;
+}
+
+.board-shell[data-input-mode='center'] .cell.is-selected .cell-state-layer {
+  background: var(--sel-bg);
+  box-shadow: none;
+  outline: 2px dotted var(--sel-ring);
+  outline-offset: -2.5px;
+}
+
+.board-shell[data-input-mode='color'] .cell.is-selected .cell-state-layer {
+  background: rgba(217, 119, 6, 0.13);
+  box-shadow: none;
+  outline: 2px dashed #c2410c;
+  outline-offset: -2.5px;
+}
+
+.mode-btn.active[data-mode='corner'] {
+  background: var(--hint-strong-link);
+  color: #ffffff;
+}
+
+/* Corner Mode Keypad: numeral sits in the top-left corner just like a Snyder mark! */
+.keypad.mode-corner .key-btn {
+  border-color: color-mix(in srgb, var(--hint-strong-link) 38%, var(--border-ui));
+  background: color-mix(in srgb, var(--hint-strong-link) 5%, var(--bg-surface));
+  align-items: flex-start;
+  justify-content: flex-start;
+  padding: 5px 6px;
+}
+
+.keypad.mode-corner .key-num {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--hint-strong-link);
+  line-height: 1;
+}
+
+.keypad.mode-corner .key-rem {
+  position: absolute;
+  right: 5px;
+  bottom: 4px;
+  margin-top: 0;
+  font-size: 9px;
+}
+
+.keypad.mode-corner .key-btn.digit-active {
+  border-color: var(--hint-strong-link);
+  background: rgba(15, 118, 110, 0.15);
+}
+
+/* Center Mode Keypad: smaller monospace centered candidate style + dashed border */
+.keypad.mode-center .key-btn {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border-ui));
+  background: color-mix(in srgb, var(--accent) 4%, var(--bg-surface));
+}
+
+.keypad.mode-center .key-num {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--ink-pencil);
+}
+
+.keypad.mode-center .key-rem {
+  font-size: 9px;
+}

@@ -99,6 +99,8 @@ class CrypticGridApp {
   private selected = new Set<number>([40]);
   private lastSelected = 40;
   private mode: InputMode = 'normal';
+  private lastMarkMode: 'corner' | 'center' = 'corner';
+  private autoSwitchedFromDigit = false;
   private multiLock = false;
   private activeDigit = 0;
   private scanDigit = 0;
@@ -390,6 +392,8 @@ class CrypticGridApp {
     this.resetHelper();
     this.activeDigit = 0;
     this.scanDigit = 0;
+    this.multiLock = false;
+    this.autoSwitchedFromDigit = false;
     this.selected = new Set([puzzle.givens.findIndex((v) => v === 0) ?? 40]);
     if (this.selected.has(-1)) this.selected = new Set([40]);
     this.lastSelected = [...this.selected][0];
@@ -531,6 +535,10 @@ class CrypticGridApp {
       this.scanDigit = 0;
       this.selected = new Set([idx]);
       if (!this.settings.digitFirstMode) this.activeDigit = 0;
+      if (this.autoSwitchedFromDigit && !this.multiLock) {
+        this.mode = 'normal';
+        this.autoSwitchedFromDigit = false;
+      }
     }
     this.lastSelected = idx;
     this.renderBoardAndControls();
@@ -545,6 +553,17 @@ class CrypticGridApp {
     }
     this.selected.add(idx);
     this.lastSelected = idx;
+    // Dragging across 2+ empty cells in Digit mode automatically switches to your last-used pencil mode!
+    if (this.mode === 'normal') {
+      let emptySelected = 0;
+      for (const c of this.selected) {
+        if (this.board.values[c] === 0) emptySelected++;
+      }
+      if (emptySelected >= 2) {
+        this.mode = this.lastMarkMode;
+        this.autoSwitchedFromDigit = true;
+      }
+    }
     this.renderBoardAndControls();
   }
 
@@ -640,6 +659,14 @@ class CrypticGridApp {
 
   private setMode(m: InputMode): void {
     this.mode = m;
+    if (m === 'corner' || m === 'center') {
+      this.lastMarkMode = m;
+    }
+    // Manual mode change clears auto-switch restore unless still in Multi-select switching between corner/center
+    if (!this.multiLock || m === 'normal' || m === 'color') {
+      this.autoSwitchedFromDigit = false;
+    }
+    this.boardShell.dataset.inputMode = this.mode;
     this.renderControls();
   }
 
@@ -675,6 +702,20 @@ class CrypticGridApp {
     if (editable.length === 0) return;
 
     const bit = digitBit(d);
+
+    // Zero-penalty safety guard: pressing a number with 2+ empty cells selected in Digit mode
+    // automatically switches to Corner/Center marks instead of triggering an accidental mistake penalty!
+    if (this.mode === 'normal') {
+      const editableEmpty = editable.filter((i) => this.board.values[i] === 0);
+      if (editableEmpty.length >= 2) {
+        this.mode = this.lastMarkMode;
+        this.autoSwitchedFromDigit = true;
+        this.boardShell.dataset.inputMode = this.mode;
+        this.showToast(
+          `Switched to ${this.mode === 'corner' ? 'Corner' : 'Center'} marks (${editableEmpty.length} cells)`
+        );
+      }
+    }
 
     if (this.mode === 'normal') {
       const hasSolution = this.puzzle.solution.length === 81;
@@ -1557,6 +1598,8 @@ class CrypticGridApp {
       </div>
     `;
 
+    this.boardShell.dataset.inputMode = this.mode;
+
     const padHtml =
       this.mode === 'color'
         ? `
@@ -1569,7 +1612,7 @@ class CrypticGridApp {
           </div>
         `
         : `
-          <div class="keypad">
+          <div class="keypad mode-${this.mode}">
             ${[1, 2, 3, 4, 5, 6, 7, 8, 9]
               .map((d) => {
                 const rem = Math.max(0, 9 - placedCounts[d]);
@@ -1604,6 +1647,10 @@ class CrypticGridApp {
       const turningOn = !this.multiLock;
       this.multiLock = turningOn;
       if (turningOn) {
+        if (this.mode === 'normal') {
+          this.mode = this.lastMarkMode;
+          this.autoSwitchedFromDigit = true;
+        }
         const curDigit =
           this.activeDigit > 0
             ? this.activeDigit
@@ -1624,6 +1671,10 @@ class CrypticGridApp {
         }
       } else {
         this.scanDigit = 0;
+        if (this.autoSwitchedFromDigit) {
+          this.mode = 'normal';
+          this.autoSwitchedFromDigit = false;
+        }
       }
       this.renderBoardAndControls();
     });
